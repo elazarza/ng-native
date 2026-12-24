@@ -172,7 +172,7 @@ export function withParents(
  * opacity that takes no touch, which nobody can see or reach: a row a list keeps to use again.
  * An element that is `display: none` has no view to ask about.
  */
-function hides(node: FakeFabricNode): boolean {
+export function hides(node: FakeFabricNode): boolean {
   const props = node.props;
   return (
     (props['opacity'] === 0 && props['pointerEvents'] === 'none') ||
@@ -239,6 +239,16 @@ const reachable = (nodes: readonly FakeFabricNode[]): FakeFabricNode[] =>
     if (hides(node) || coveredInStack(node)) return [];
     return unselectedTab(node) ? [node] : [node, ...reachable(node.children)];
   });
+
+/**
+ * The children of a node that someone using the app could see or reach, by the rules a query
+ * follows: none for a tab the bar is not showing, and otherwise all but a hidden view and a screen
+ * its stack covers. The node's tree has its parents set, as `withParents` sets them.
+ */
+export const reachableChildren = (node: FakeFabricNode): FakeFabricNode[] =>
+  unselectedTab(node)
+    ? []
+    : node.children.filter((child) => !hides(child) && !coveredInStack(child));
 
 /**
  * Whether a view or a screen above the node hides or covers it. A walk from the node never visits

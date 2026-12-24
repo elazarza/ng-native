@@ -8,6 +8,7 @@ import 'expo';
 import { AppRegistry, Image, Platform, processColor } from 'react-native';
 import { mount } from '@ng-native/platform';
 import { currentConditions, deviceTokens, watchConditions } from '@ng-native/device';
+import { NativeNavigation } from '@ng-native/router';
 import { getFabricUIManager, registerPlatformComponents, styleSheetOf } from '@ng-native/fabric';
 import { registerExpoUiViews, registerExpoView, registerExpoViews } from '@ng-native/expo';
 import { registerExpoMap } from '@ng-native/expo/map-view';
@@ -84,7 +85,14 @@ if (bench === 'react') {
   });
 } else {
   AppRegistry.registerRunnable('main', ({ rootTag }) => {
-    const app = mount(Number(rootTag), App, getFabricUIManager(), {
+    // Lets a coding agent read and drive the app in development. Required in the branch, not
+    // imported, so a release bundle leaves it out: Metro folds __DEV__ before it follows requires.
+    const bridge = __DEV__
+      ? (
+          require('@ng-native/testing/agent') as typeof import('@ng-native/testing/agent')
+        ).agentBridge(getFabricUIManager())
+      : null;
+    const app = mount(Number(rootTag), App, bridge?.fabric ?? getFabricUIManager(), {
       processColor,
       globalStyles: styleSheetOf(GlobalStyles),
       conditions: currentConditions(),
@@ -101,6 +109,7 @@ if (bench === 'react') {
     app.applicationRef.onDestroy(stopWatching);
     // The Tailwind screen's utilities after the canary's own sheet, where its entry would put them.
     app.engine.addGlobalSheet(tailwind);
+    bridge?.start(app, { back: () => app.componentRef.injector.get(NativeNavigation).back() });
   });
 }
 

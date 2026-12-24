@@ -48,5 +48,9 @@ template's own commands, rebuilt from the template on every deploy of this site.
 
 ## A running app
 
+The [agent bridge](/guide/agent-bridge) lets an agent see what a running app shows and act on it:
+read the screen, press, type, go back, and read the app's logs and Metro's, from the command line
+or as an MCP server.
+
 [Pangular Inspector](/guide/inspector)'s server speaks MCP, so an agent can read a running app's
 component tree, signals and injectors from the simulator rather than guessing from the source.
