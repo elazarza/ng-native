@@ -15,8 +15,7 @@
  */
 import { desktopUserEvent, noteFocus, type DesktopUserEvent } from './desktop-events.ts';
 import { currentOf, ownerOf, settle } from './render.ts';
-import { expoUiDisabled, expoUiButtonPress, isExpoUiButton } from './expo-ui-button.ts';
-import { expoUiToggleFlip } from './expo-ui-toggle.ts';
+import { controlEvents } from './control-events.ts';
 import { covered, flatten, isSearchBar, isTextInput, withParents } from './queries.ts';
 import type { FakeFabricNode } from './test-utils.ts';
 
@@ -113,26 +112,8 @@ function changeText(field: FakeFabricNode, text: string): void {
  */
 function release(node: FakeFabricNode): void {
   emit(node, 'topTouchEnd', touch(node, 'end'));
-  const current = currentOf(node) ?? node;
-  if (isExpoUiButton(current) && !expoUiDisabled(current)) emit(node, expoUiButtonPress());
-  // NSButton and UIButton send their own press, which a disabled one does not.
-  if (current.viewName === 'NgNativeButton' && current.props['enabled'] !== false) {
-    emit(node, 'topButtonPress', {});
-  }
-  // UISwitch, Android's switch and NSSwitch flip and send the new value, which a disabled one
-  // does not (`<switch>` commits `disabled` and Android's `enabled` together). What the switch
-  // shows is the value last committed: a flip the app refused was put back with a command, and
-  // one it took was committed.
-  if (isSwitch(current) && current.props['disabled'] !== true) {
-    emit(node, 'topChange', { value: current.props['value'] !== true });
-  }
-  const flip = expoUiToggleFlip(current);
-  if (flip) emit(node, ...flip);
+  for (const [type, event] of controlEvents(currentOf(node) ?? node)) emit(node, type, event);
 }
-
-/** A `<switch>`, under either of the names the platforms commit it by. */
-const isSwitch = (node: FakeFabricNode): boolean =>
-  node.viewName === 'Switch' || node.viewName === 'AndroidSwitch';
 
 async function press(node: FakeFabricNode): Promise<void> {
   if (!touchable(node)) return;

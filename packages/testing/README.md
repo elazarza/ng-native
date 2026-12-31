@@ -54,6 +54,8 @@ have been sent.
 - `./register` - a Node module hook for `node --import @ng-native/testing/register --test`, for
   projects that would rather use `node:test` than Vitest.
 - `./loader` - the underlying loader `./register` installs.
+- `./agent`, `./agent/metro` and the `ng-native-agent` command - the agent bridge, which lets a
+  coding agent read and drive a running development build.
 
 ## Docs
 
@@ -61,6 +63,7 @@ have been sent.
 - [Setup](https://ng-native.com/packages/testing/setup),
   [writing a test](https://ng-native.com/packages/testing/writing-a-test) and the
   [API reference](https://ng-native.com/packages/testing/api)
+- [Letting an agent drive an app](https://ng-native.com/guide/agent-bridge)
 - [Root README](https://github.com/coralogix/ng-native/blob/main/README.md) and
   [ARCHITECTURE.md](https://github.com/coralogix/ng-native/blob/main/docs/ARCHITECTURE.md)
 

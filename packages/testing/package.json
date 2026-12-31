@@ -27,6 +27,11 @@
     "./loader": "./runner/loader.mjs",
     "./device": "./src/device/index.ts",
     "./device/host": "./src/device/host.ts",
+    "./agent": "./src/agent/bridge.ts",
+    "./agent/metro": {
+      "types": "./agent/metro.d.cts",
+      "default": "./agent/metro.cjs"
+    },
     "./device/pool": "./src/device/pool.ts",
     "./device/vitest": "./src/device/vitest.ts",
     "./device/mocks": "./src/device/mocks.ts",
@@ -66,6 +71,14 @@
       "./device/host": {
         "types": "./dist/device/host.d.ts",
         "default": "./dist/device/host.js"
+      },
+      "./agent": {
+        "types": "./dist/agent/bridge.d.ts",
+        "default": "./dist/agent/bridge.js"
+      },
+      "./agent/metro": {
+        "types": "./agent/metro.d.cts",
+        "default": "./agent/metro.cjs"
       },
       "./device/pool": {
         "types": "./dist/device/pool.d.ts",
@@ -180,9 +193,13 @@
     "dist",
     "runner",
     "device",
+    "agent",
     "ios",
     "android/build.gradle",
     "android/src",
     "expo-module.config.json"
-  ]
+  ],
+  "bin": {
+    "ng-native-agent": "./agent/cli.mjs"
+  }
 }

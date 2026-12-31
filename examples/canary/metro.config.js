@@ -25,4 +25,6 @@ if (process.env.EXPO_PUBLIC_BENCH) {
 
 const { withDeviceTests } = require('@ng-native/testing/device/metro');
 
-module.exports = withDeviceTests(config);
+const { withAgentBridge } = require('@ng-native/testing/agent/metro');
+
+module.exports = withAgentBridge(withDeviceTests(config));

@@ -88,12 +88,7 @@ export function startDeviceTests(options: DeviceTestsOptions = {}): void {
       if (surface.stopped || rootTag !== latest) return;
       if (failure) console.error(failure);
       const recorder = record(getFabricUIManager());
-      const app = mount(
-        Number(rootTag),
-        DeviceTestHost,
-        recorder.fabric,
-        mountOptions(options.mount),
-      );
+      const app = mounted(Number(rootTag), recorder, mountOptions(options.mount));
       options.onMount?.(app);
       void Promise.all([rootComponent(app), poolUrl(options.url)]).then(([host, url]) => {
         setHarness({ app, recorder, slot: () => host.slot(), pool: { url, session } });
@@ -114,6 +109,25 @@ export function startDeviceTests(options: DeviceTestsOptions = {}): void {
         (error: unknown) => start(beforeMountFailed(error)),
       );
   });
+}
+
+/**
+ * The host mounted on a recorder, which stops with it: the runtime outlives a surface, as when
+ * Android recreates the activity, and holds a recorder and all it recorded until it is stopped.
+ */
+function mounted(
+  rootTag: number,
+  recorder: ReturnType<typeof record>,
+  options: MountOptions,
+): MountResult {
+  try {
+    const app = mount(rootTag, DeviceTestHost, recorder.fabric, options);
+    app.applicationRef.onDestroy(recorder.stop);
+    return app;
+  } catch (error) {
+    recorder.stop();
+    throw error;
+  }
 }
 
 /** What each test file fails with when the app's `beforeMount` rejected, with its error. */

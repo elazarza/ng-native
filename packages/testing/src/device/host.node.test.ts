@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { MountResult } from '@ng-native/platform';
 import { createFakeFabric } from '../test-utils.ts';
+import { harness } from './harness.ts';
 import { startDeviceTests } from './host.ts';
 import { writeRequest } from './wire.ts';
 
@@ -229,6 +230,22 @@ describe('the device test host', () => {
       assert.equal(mounted.length, 1);
     });
   }
+
+  // The runtime outlives a surface, and holds a recorder and all it recorded until it is stopped.
+  it('stops its recorder when its app is destroyed', async () => {
+    startDeviceTests({ url: 'http://pool.test', onMount: (app) => mounted.push(app) });
+    runnable?.({ rootTag: 1 });
+    await until(() => polls.length > 0);
+    const fake = globals['nativeFabricUIManager'] as ReturnType<typeof createFakeFabric>;
+    const { recorder } = harness();
+    const view = fake.committedOn(1)[0]!;
+    const touch = { touches: [], changedTouches: [] };
+    fake.emit(view, 'topTouchStart', touch);
+    assert.equal(recorder.touches(), 1, 'a recorder with its app counts the touches native sends');
+    mounted.pop()!.applicationRef.destroy();
+    fake.emit(view, 'topTouchStart', touch);
+    assert.equal(recorder.touches(), 1);
+  });
 
   // As before beforeMount: an app without one mounts in the runnable call itself.
   it('mounts at once when there is no beforeMount', async () => {

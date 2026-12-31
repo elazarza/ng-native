@@ -4,7 +4,46 @@
  * native merges them, children), so tests query it with the same queries, and a node's window
  * frame is read back from the real one.
  */
-import type { FabricNode, FabricNodeSet, FabricUIManager } from '@ng-native/fabric';
+import {
+  FABRIC_RUNTIME,
+  type FabricNode,
+  type FabricNodeSet,
+  type FabricUIManager,
+} from '@ng-native/fabric';
+
+type Handler = (instanceHandle: unknown, type: string, event: unknown) => void;
+
+/**
+ * What the recorders on one runtime share. The engines register one event handler with Fabric for
+ * the life of the runtime, whichever surface asks first, so only the first recorder is handed it:
+ * a recorder made for a later surface sends its events through the same one, and hears of native
+ * events from the same wrapper.
+ */
+interface Runtime {
+  handler: Handler | null;
+  readonly observers: Set<Handler>;
+}
+const runtimes = new WeakMap<object, Runtime>();
+
+function runtimeOf(real: FabricUIManager): Runtime {
+  const key = (real as { [FABRIC_RUNTIME]?: object })[FABRIC_RUNTIME] ?? real;
+  let runtime = runtimes.get(key);
+  if (!runtime) runtimes.set(key, (runtime = { handler: null, observers: new Set() }));
+  return runtime;
+}
+
+/**
+ * The handler Fabric keeps in place of the engines' own, for as long as the runtime runs. Made out
+ * here, apart from `record`, so that it holds the runtime's list and nothing else: a closure shares
+ * the scope of every other closure made in the same call, and one made there kept the first
+ * recorder's tree long after its surface had gone.
+ */
+function relay(runtime: Runtime): Handler {
+  return (instanceHandle, type, event) => {
+    for (const note of runtime.observers) note(instanceHandle, type, event);
+    runtime.handler?.(instanceHandle, type, event);
+  };
+}
 
 /** A committed view, as the host reads it. */
 export interface RecordedNode {
@@ -40,7 +79,7 @@ export function record(real: FabricUIManager) {
   const nodes = new WeakMap<RecordedNode, FabricNode>();
   /** The instance handle each record's view was created with, which its clones share. */
   const instances = new WeakMap<RecordedNode, unknown>();
-  let dispatch: ((instanceHandle: unknown, type: string, event: unknown) => void) | null = null;
+  const runtime = runtimeOf(real);
   let nextHandle = 0;
   /** Each surface's last commit: a desktop app's windows render on one each. */
   const roots = new Map<number, RecordedNode[]>();
@@ -56,6 +95,22 @@ export function record(real: FabricUIManager) {
   let screenAt = 0;
   let endedAt = 0;
   let touches = 0;
+  /** Who else hears each native event: `watch` adds them, and they stop with the recorder. */
+  const watchers: Handler[] = [];
+  /** What this recorder notes of each native event, whichever recorder's wrapper Fabric holds. */
+  const observe: Handler = (instanceHandle, type, event) => {
+    for (const watcher of watchers) watcher(instanceHandle, type, event);
+    if (type === 'topTouchStart') touches++;
+    // A screen's push, pop, presentation or dismissal: native drops a tap made during one.
+    if (type === 'topWillAppear' || type === 'topWillDisappear') {
+      expire();
+      transitions.set(instanceHandle, Date.now());
+    } else if (type === 'topAppear' || type === 'topDisappear') {
+      // Only the end of a transition still counted: a late one ends nothing a newer one began.
+      if (transitions.delete(instanceHandle)) endedAt = Date.now();
+    }
+  };
+  runtime.observers.add(observe);
 
   const keep = (
     node: FabricNode,
@@ -136,19 +191,8 @@ export function record(real: FabricUIManager) {
       roots.set(rootTag, sets.get(set as object) ?? []);
     },
     registerEventHandler(handler) {
-      dispatch = handler;
-      real.registerEventHandler?.((instanceHandle, type, event) => {
-        if (type === 'topTouchStart') touches++;
-        // A screen's push, pop, presentation or dismissal: native drops a tap made during one.
-        if (type === 'topWillAppear' || type === 'topWillDisappear') {
-          expire();
-          transitions.set(instanceHandle, Date.now());
-        } else if (type === 'topAppear' || type === 'topDisappear') {
-          // Only the end of a transition still counted: a late one ends nothing a newer one began.
-          if (transitions.delete(instanceHandle)) endedAt = Date.now();
-        }
-        handler(instanceHandle, type, event);
-      });
+      runtime.handler = handler;
+      real.registerEventHandler?.(relay(runtime));
     },
   };
 
@@ -170,6 +214,14 @@ export function record(real: FabricUIManager) {
     return undefined;
   };
 
+  const frameOf = (recorded: RecordedNode): Frame | null => {
+    const node = nodes.get(recorded);
+    let frame: Frame | null = null;
+    if (node)
+      real.measureInWindow?.(node, (x, y, width, height) => (frame = { x, y, width, height }));
+    return frame;
+  };
+
   return {
     fabric,
     /** The views every surface last committed, window by window. */
@@ -188,21 +240,33 @@ export function record(real: FabricUIManager) {
     current: (reactTag: number): RecordedNode | undefined => find(reactTag, committed()),
     measure(reactTag: number): Frame | null {
       const recorded = find(reactTag, committed());
-      const node = recorded && nodes.get(recorded);
-      let frame: Frame | null = null;
-      if (node)
-        real.measureInWindow?.(node, (x, y, width, height) => (frame = { x, y, width, height }));
-      return frame;
+      return recorded ? frameOf(recorded) : null;
     },
+    /** The window frame of a record already in hand: no search, for a walk of the whole tree. */
+    frameOf,
+    /** The instance handle a record's view was created with, which native names it by in an event. */
+    instanceOf: (recorded: RecordedNode): unknown => instances.get(recorded),
+    /** Hear each native event as the engine is about to, until the recorder stops. */
+    watch: (watcher: Handler): void => void watchers.push(watcher),
+    /**
+     * Stop noting native events: for a recorder whose surface has gone while the runtime runs on.
+     * The runtime holds a recorder, and every view it recorded, until this is called.
+     */
+    stop: (): void => void runtime.observers.delete(observe),
     /**
      * Send a committed view an event as native would, through the engine's own handler: what a
      * unit test's fake Fabric does, on the real engine.
      */
     emit(reactTag: number, type: string, nativeEvent: unknown = {}): void {
       const recorded = find(reactTag, committed());
-      if (!recorded || !dispatch)
-        throw new Error(`No committed view ${reactTag} to send ${type} to`);
-      dispatch(instances.get(recorded), type, nativeEvent);
+      if (!recorded) throw new Error(`No committed view ${reactTag} to send ${type} to`);
+      // The engines register with Fabric once for a runtime, so a surface mounted on the real
+      // Fabric first took the registration, and no recorder was handed the handler to send through.
+      if (!runtime.handler)
+        throw new Error(
+          `Cannot send ${type}: a surface was mounted on this runtime before the first one recorded, so the recorder was never handed the event handler. Mount the first surface with the recorder's fabric.`,
+        );
+      runtime.handler(instances.get(recorded), type, nativeEvent);
     },
   };
 }

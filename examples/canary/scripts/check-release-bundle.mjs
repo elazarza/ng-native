@@ -69,6 +69,10 @@ try {
     check(!text.includes(symbol), `no ${symbol} (dev-only HMR wiring) in the bundle`);
   }
 
+  // The agent bridge is required inside `__DEV__` in src/main.ts, which Metro folds away before it
+  // follows the require. An import would carry the bridge, and its poll of Metro, into release.
+  check(!text.includes('/ng-native/agent/poll'), 'no agent bridge in the bundle');
+
   // Angular compiles a component's CSS into `styles: [...]` and again into the class metadata.
   // Nothing here reads either: the host that would apply them lives in platform-browser. Both are
   // stripped for release, and these notice if that stops happening, because the only symptom
